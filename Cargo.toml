@@ -1,6 +1,6 @@
 [package]
 name = "timesheet"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2021"
 description = "Log hours in iEngage from the terminal"
 license = "MIT"

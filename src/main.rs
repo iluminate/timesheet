@@ -5,7 +5,7 @@ mod plan;
 mod ui;
 
 use std::process;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use chrono::{Datelike, NaiveDate};
 use serde_json::{json, Value};
@@ -1230,16 +1230,27 @@ fn cmd_login(args: &[String]) -> Result<i32> {
             .ok_or_else(|| AppError::general(format!("{file} is empty")))?
             .to_string(),
         None => {
-            let opened = Command::new("xdg-open")
-                .arg(config::LOGIN_URL)
-                .spawn()
-                .or_else(|_| {
-                    Command::new("gio")
-                        .args(["open", config::LOGIN_URL])
-                        .spawn()
-                });
+            let mut opened = false;
+            for opener in ["xdg-open", "gio", "explorer.exe"] {
+                let args: Vec<&str> = if opener == "gio" {
+                    vec!["open", config::LOGIN_URL]
+                } else {
+                    vec![config::LOGIN_URL]
+                };
+                if Command::new(opener)
+                    .args(args)
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                    .map(|s| s.success())
+                    .unwrap_or(false)
+                {
+                    opened = true;
+                    break;
+                }
+            }
             ui::hint("Sign in with 2FA, then copy the Cookie header from a TimesheetHandler request");
-            if opened.is_err() {
+            if !opened {
                 ui::warn(&format!("Browser did not open: {}", config::LOGIN_URL));
             }
             ui::secret_prompt("→ Paste the Cookie header:")?

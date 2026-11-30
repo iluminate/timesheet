@@ -7,7 +7,7 @@ Small CLI to log hours in the company timesheet app from the terminal. One binar
 Linux x86_64:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/iluminate/timesheet/v1.0.0/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/iluminate/timesheet/v1.0.1/install.sh | sh
 ```
 
 It installs `~/.local/bin/timesheet`. To uninstall, run the same script with a flag:
