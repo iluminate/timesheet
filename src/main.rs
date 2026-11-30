@@ -1,11 +1,11 @@
 mod api;
+mod browser;
 mod config;
 mod dates;
 mod plan;
 mod ui;
 
 use std::process;
-use std::process::{Command, Stdio};
 
 use chrono::{Datelike, NaiveDate};
 use serde_json::{json, Value};
@@ -18,94 +18,58 @@ use ui::{AppError, Result};
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const COMMANDS: [&str; 5] = ["status", "fill", "submit", "login", "init"];
 
-const HELP: &str = "timesheet — log hours in iEngage from the terminal
-
-Examples:
-  timesheet                              # current period status
-  timesheet status --all --limit 6       # current + 6 previous periods
-  timesheet fill 2026-11-01 --dry-run    # preview, no writes
-  timesheet fill 2026-11-01 --confirm=2026-11-01
-  timesheet submit 2026-11-18 --dry-run
+const HELP: &str = "timesheet — log hours in iEngage
 
 Usage:
-  timesheet [status] [period] [--all] [--limit N]
-  timesheet fill [period] [--dry-run] [-f] [--date DATE]
-  timesheet submit [period] [--dry-run] [-f]
-  timesheet login [--cookie-file FILE]
-  timesheet init [--emp CODE] [--project CODE] [--hours N]
+  timesheet [period] [--all] [--limit N]          status (default)
+  timesheet fill [period] [--dry-run] [-f]        fill pending days
+  timesheet submit [period] [--dry-run] [-f]      submit for approval
+  timesheet login [--cookie-file FILE]            renew the session
+  timesheet init [--emp CODE] [--project CODE]    configure
 
-Commands:
-  status   status of the current period (use --all for previous ones)
-  fill     fill pending workdays
-  submit   submit for approval
-  login    renew the session
-  init     configure employee, project and hours
+Options:
+  -h, --help     this help
+      --version  version
+      --json     JSON on stdout
+  -q, --quiet    less output
+  -v, --verbose  detailed progress
+      --no-input never prompt
+      --no-color no ANSI
 
-Global options (before or after the command):
-      --json           a single JSON document on stdout
-      --no-input       never prompt; missing value = usage error
-      --no-color       disable ANSI (also with NO_COLOR)
-  -q, --quiet          suppress progress and conversation; keep data and errors
-  -v, --verbose        hierarchical progress log (default: one line)
-      --progress=M     compact (default) | detailed | off
-  -h, --help           help, in any position
-      --version        installed version
-
-Period: current | 2026-11-01 | 01-Nov-2026
-Writes: --dry-run does not write; --confirm=DATE confirms; -f allows overwriting.
-Codes: 0 success · 2 usage · 3 network · 4 session · 1 error · 130 cancelled
-Run `timesheet <command> -h` for command-specific options.";
+Period: current | YYYY-MM-DD | DD-Mon-YYYY
+Writes: --dry-run previews; --confirm=DATE confirms; -f overwrites.";
 
 const STATUS_HELP: &str = "usage: timesheet [status] [period] [--all] [--limit N]
 
-  Show the status of the given period (current by default).
-
-Examples:
-  timesheet
-  timesheet status 2026-11-01
-  timesheet status --all --limit 10 --json
-
 Options:
-  period           current | 2026-11-01 | 01-Nov-2026
-  -a, --all        also check the 3 previous periods and show all of them
-  -n, --limit N    number of previous periods (requires --all)
-  -h, --help       show this help";
+  -a, --all       include previous periods
+  -n, --limit N   number of previous periods (requires --all)
+  -h, --help      show this help";
 
 const FILL_HELP: &str = "usage: timesheet fill [period] [--dry-run] [-f] [--date DATE]
 
-  Fill pending workdays and submit for approval if the period becomes complete.
-
-Examples:
-  timesheet fill                              # selector (TTY only)
-  timesheet fill 2026-11-01 --dry-run
-  timesheet fill 2026-11-01 --confirm=2026-11-01
+Fill pending days and submit when the period is complete.
 
 Options:
-      --dry-run          show the plan, without writing
-  -f, --force            overwrite recorded hours (requires --confirm)
-      --date DATE        fill only that day
-      --confirm=DATE     confirm the write
-      --period DATE      alternative to the positional period
-  -h, --help             show this help";
+      --dry-run       show the plan, no writes
+      --date DATE     fill only that day
+      --confirm=DATE  confirm the write
+  -f, --force         overwrite recorded hours
+  -h, --help          show this help";
 
 const SUBMIT_HELP: &str = "usage: timesheet submit [period] [--dry-run] [-f]
 
-  Submit the period for approval. Without a period, a TTY selector is shown.
-
-Examples:
-  timesheet submit 2026-11-18 --dry-run
-  timesheet submit 2026-11-18 --confirm=2026-11-18
+Submit the period for approval.
 
 Options:
-      --dry-run          validate and show, without submitting
-  -f, --force            submit even if days are missing
-      --confirm=DATE     confirm the submission
-      --period DATE      alternative to the positional period
-  -h, --help             show this help";
+      --dry-run       validate only, no submit
+      --confirm=DATE  confirm the submission
+  -f, --force         submit with missing days
+  -h, --help          show this help";
 
 const LOGIN_HELP: &str = "usage: timesheet login [--cookie-file FILE]
 
-  Open iEngage in your browser: sign in and paste the cookie.
+  Open iEngage in a browser: sign in with 2FA; the session is detected automatically.
 
 Examples:
   timesheet login
@@ -117,17 +81,14 @@ Options:
 
 const INIT_HELP: &str = "usage: timesheet init [--emp CODE] [--project CODE] [--hours N]
 
-  Save the configuration in ~/.config/timesheet/config.json.
-
-Examples:
-  timesheet init
-  timesheet init --emp 85005860 --project 20788-7 --hours 8
+Example:
+  timesheet init --emp CODE --project CODE --hours 8
 
 Options:
-      --emp CODE         employee code in iEngage
-      --project CODE     project code (e.g. 20788-7)
-      --hours N          hours per workday (default 8)
-  -h, --help             show this help";
+      --emp CODE      employee code
+      --project CODE  project code
+      --hours N       hours per workday (default 8)
+  -h, --help          show this help";
 
 fn help_for(command: &str) -> &'static str {
     match command {
@@ -1221,6 +1182,25 @@ fn cmd_login(args: &[String]) -> Result<i32> {
     }
     let config = Config::load()?;
 
+    if cookie_file.is_none() {
+        if let Ok(cookie) = config::load_cookie() {
+            if Api::new(&config, cookie)
+                .periods(dates::today().year())
+                .is_ok_and(|p| !p.is_empty())
+            {
+                ui::result_line("Session already valid");
+                ui::emit_envelope(
+                    "login",
+                    vec![],
+                    json!({ "code": "session_valid", "label": "Session valid" }),
+                    json!({ "sessionSaved": false, "alreadyValid": true }),
+                    Value::Null,
+                );
+                return Ok(0);
+            }
+        }
+    }
+
     let cookie = match cookie_file {
         Some(file) => std::fs::read_to_string(&file)
             .map_err(|e| AppError::general(format!("Could not read {file}: {e}")))?
@@ -1230,30 +1210,17 @@ fn cmd_login(args: &[String]) -> Result<i32> {
             .ok_or_else(|| AppError::general(format!("{file} is empty")))?
             .to_string(),
         None => {
-            let mut opened = false;
-            for opener in ["xdg-open", "gio", "explorer.exe"] {
-                let args: Vec<&str> = if opener == "gio" {
-                    vec!["open", config::LOGIN_URL]
-                } else {
-                    vec![config::LOGIN_URL]
-                };
-                if Command::new(opener)
-                    .args(args)
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .status()
-                    .map(|s| s.success())
-                    .unwrap_or(false)
-                {
-                    opened = true;
-                    break;
-                }
-            }
-            ui::hint("Sign in with 2FA, then copy the Cookie header from a TimesheetHandler request");
-            if !opened {
-                ui::warn(&format!("Browser did not open: {}", config::LOGIN_URL));
-            }
-            ui::secret_prompt("→ Paste the Cookie header:")?
+            browser::login(&config)?;
+            ui::result_line("Session saved");
+            ui::hint("Next step: timesheet status");
+            ui::emit_envelope(
+                "login",
+                vec![],
+                json!({ "code": "session_saved", "label": "Session saved" }),
+                json!({ "sessionSaved": true }),
+                Value::Null,
+            );
+            return Ok(0);
         }
     };
 
@@ -1280,7 +1247,7 @@ fn cmd_login(args: &[String]) -> Result<i32> {
     })?;
     config::save_cookie(&cookie)?;
     ui::result_line(&format!(
-        "Session saved and verified · {} available",
+        "Session saved · {}",
         ui::count(found.len(), "period")
     ));
     ui::hint("Next step: timesheet status");
@@ -1386,7 +1353,7 @@ fn cmd_init(args: &[String]) -> Result<i32> {
         return Err(AppError::usage(
             "invalid employee code",
             "Must be 4 to 12 digits.",
-            "--emp 85005860",
+            "--emp CODE",
         ));
     }
     if config.project_code.is_empty()
@@ -1398,7 +1365,7 @@ fn cmd_init(args: &[String]) -> Result<i32> {
         return Err(AppError::usage(
             "invalid project code",
             "Only letters, numbers, dots or dashes.",
-            "--project 20788-7",
+            "--project CODE",
         ));
     }
     if !config.hours_per_day.is_finite() || config.hours_per_day <= 0.0 {

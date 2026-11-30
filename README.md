@@ -1,13 +1,13 @@
 # timesheet
 
-Small CLI to log hours in the company timesheet app from the terminal. One binary, no Node or browser.
+Small CLI to log hours in the company timesheet app from the terminal. One binary, no Node. Login opens a browser and saves the session; Chrome is downloaded once if none is installed.
 
 ## Install
 
 Linux x86_64:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/iluminate/timesheet/v1.0.1/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/iluminate/timesheet/v1.0.2/install.sh | sh
 ```
 
 It installs `~/.local/bin/timesheet`. To uninstall, run the same script with a flag:
@@ -23,7 +23,7 @@ Optional overrides: `TIMESHEET_BIN_DIR`, `TIMESHEET_HOME`, `TIMESHEET_VERSION`, 
 
 ```sh
 timesheet init --emp CODE --project CODE --hours 8
-timesheet login                        # paste the session cookie when prompted
+timesheet login                        # sign in with 2FA; session is saved
 timesheet                              # current period status
 timesheet status --all --limit 6
 timesheet fill 2026-11-18 --dry-run

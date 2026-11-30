@@ -1,5 +1,4 @@
 use std::io::{IsTerminal, Write};
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
@@ -727,18 +726,9 @@ fn read_line() -> Result<String> {
     Ok(line.trim().to_string())
 }
 
-/// Pregunta visible (valores no sensibles); para secretos usa `secret_prompt`.
+/// Pregunta visible (valores no sensibles).
 pub fn prompt_line() -> Result<String> {
     read_line()
-}
-
-fn read_secret(prompt: &str) -> Result<String> {
-    err(prompt);
-    let _ = Command::new("stty").arg("-echo").status();
-    let result = read_line();
-    let _ = Command::new("stty").arg("echo").status();
-    err("");
-    result
 }
 
 /// Text selector; always behind flags, never in pipes.
@@ -802,17 +792,6 @@ pub fn confirm(
         return Err(AppError::Cancelled);
     }
     Ok(true)
-}
-
-pub fn secret_prompt(prompt: &str) -> Result<String> {
-    if !can_prompt() {
-        return Err(AppError::usage(
-            "a terminal is required",
-            "The session is read from stdin, never from arguments.",
-            "Run timesheet login without --no-input.",
-        ));
-    }
-    read_secret(prompt)
 }
 
 /// What happened, why, and what to do next. Each failure has its own code.
